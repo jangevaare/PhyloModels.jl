@@ -4,7 +4,14 @@ This history was reconstructed from the commits and source changes between
 successive tags. Changes after the latest tag are listed as unreleased, even
 where the package version has already been updated.
 
-## Unreleased (version set to 0.4.0)
+## 0.4.1 (unreleased)
+
+- Use compact keys to group identical columns for trees with up to 16 leaves.
+  Larger trees keep the full pattern.
+- Reject empty or disconnected trees before consuming random numbers. Traverse
+  nodes in reverse order without copying the traversal vector.
+
+## [0.4.0](https://github.com/jangevaare/PhyloModels.jl/compare/v0.3.4...v0.4.0)
 
 - Reuse likelihood calculations through a `LikelihoodWorkspace` when evaluating
   the same tree repeatedly. Identical alignment columns are grouped by default,

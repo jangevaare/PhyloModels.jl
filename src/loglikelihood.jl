@@ -26,12 +26,7 @@ mutable struct LikelihoodWorkspace
 end
 
 function LikelihoodWorkspace(tree::Tree, node_data::Union{NodeDNA, NodeRNA}; compress::Bool=true)
-  isempty(tree.nodes) && throw(ArgumentError("Tree must contain a root"))
-  roots = [id for (id, node) in tree.nodes if isempty(node.in)]
-  length(roots) == 1 || throw(ArgumentError("Tree must have exactly one root"))
-  all(length(node.in) <= 1 for node in values(tree.nodes)) ||
-    throw(ArgumentError("Nodes must have at most one parent"))
-  order = postorder(tree)
+  order = _rooted_postorder(tree)
   leaves = [id for id in order if isempty(tree.nodes[id].out)]
   all(haskey(node_data, id) for id in leaves) || error("Some leaves are missing sequence data")
   n = length(node_data[first(leaves)])
@@ -139,22 +134,31 @@ function loglikelihood(tree::Tree, mod::NASM, node_data::Union{NodeDNA, NodeRNA}
 end
 
 
-# Encode the four base flags per leaf, preserving ambiguous symbols and gaps.
-# Keys are copied only for new patterns, never mutated after insertion.
+# The four flags per leaf fit in one UInt64 for up to 16 leaves. Larger
+# patterns use a reusable buffer copied only when inserting a new key.
 function _site_patterns(leaves, node_data, n)
-  patterns = Dict{Vector{UInt8}, Int}()
-  key = Vector{UInt8}(undef, length(leaves))
+  rows = [node_data[id].data for id in leaves]
+  buffer = length(rows) <= 16 ? UInt64(0) : Vector{UInt8}(undef, length(rows))
+  return _group_patterns(rows, n, buffer)
+end
+
+function _group_patterns(rows, n, buffer::K) where K
+  patterns = Dict{K, Int}()
   representatives = Int[]
   multiplicities = Int[]
   site_pattern = Vector{Int}(undef, n)
   for j in 1:n
-    for (i, id) in enumerate(leaves)
-      data = node_data[id].data
+    key = buffer
+    for (i, data) in enumerate(rows)
       mask = UInt8(0)
       for k in 1:4
         mask |= UInt8(data[k, j]) << (k-1)
       end
-      key[i] = mask
+      if key isa UInt64
+        key = (key << 4) | mask
+      else
+        key[i] = mask
+      end
     end
     pattern = get(patterns, key, 0)
     if pattern == 0

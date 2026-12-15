@@ -167,7 +167,39 @@ end
 end
 
 
+@testset "Column grouping across the packed key boundary" begin
+  for n in (16, 17, 64)
+    ids = collect(1:n)
+    data = Dict(id => DNASeq("------") for id in ids)
+    # Distinguish columns by the first or last leaf, including the high bit
+    # of the first mask, and repeat each pattern after another key was used.
+    data[1] = DNASeq("T--T--")
+    data[n] = DNASeq("-N--N-")
+    @test PhyloModels._site_patterns(ids, data, 6) ==
+      ([1, 2, 3], [1, 2, 3, 1, 2, 3], [2, 2, 2])
+  end
+end
+
 using Random
+@testset "Rooted tree validation" begin
+  forest = Tree()
+  addnodes!(forest, 2)
+  for invalid in (Tree(), forest)
+    rng = MersenneTwister(123)
+    @test_throws ArgumentError LikelihoodWorkspace(invalid, NodeDNA())
+    @test_throws ArgumentError simulate(rng, DNASeq, invalid, JC69(), 1)
+    @test_throws ArgumentError simulate(rng, DNASeq, invalid, JC69(), [1.0])
+    @test_throws ArgumentError simulate!(rng, DNASeq("A"), invalid, JC69(), [1.0])
+    @test rand(rng) == rand(MersenneTwister(123))
+  end
+  single = Tree()
+  addnode!(single)
+  root = DNASeq("A")
+  @test simulate!(root, single, JC69(), [1.0])[1] === root
+  root_id, descendants = PhyloModels._simulation_order(tree)
+  @test [root_id; collect(descendants)] == reverse(postorder(tree))
+end
+
 @testset "Explicit random number generators" begin
   generators = [MersenneTwister]
   if isdefined(Random, :Xoshiro)

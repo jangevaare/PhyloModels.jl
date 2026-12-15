@@ -40,8 +40,8 @@ root sequence; the root sequence itself is not mutated.
 simulate!(root::Union{DNASeq, RNASeq}, tree::Tree, mod::NASM, rates::Vector{Float64}) =
   simulate!(_default_rng(), root, tree, mod, rates)
 
-# GeneticBitArrays' weighted rand methods do not accept an RNG. Keep the
-# RNG-aware sampling local rather than extending methods on foreign types.
+# GeneticBitArrays versions before 0.4 lack weighted rand methods with an RNG.
+# Keep this helper for compatibility with those releases.
 function _rand_sequence(rng::AbstractRNG, ::Type{T}, weights::Weights, n::Int) where {T <: Union{DNASeq, RNASeq}}
   data = falses(4, n)
   for j in 1:n
@@ -62,26 +62,32 @@ function rand(rng::AbstractRNG, ::Type{T}, mod::S, n::Int64) where {T<:Union{DNA
   return _rand_sequence(rng, T, Weights(_π(mod)), n)
 end
 
+# The root comes last in postorder. Iterate backwards over the remaining
+# nodes without allocating a reversed copy and a second slice.
+function _simulation_order(tree)
+  order = _rooted_postorder(tree)
+  return last(order), Iterators.drop(Iterators.reverse(order), 1)
+end
+
 function simulate!(rng::AbstractRNG, root_seq::T,
                    tree::Tree,
                    mod::S,
                    site_rates::Vector{Float64}) where {T <: Union{DNASeq, RNASeq}, S <: NASM}
   # Simulation order
-  visit_order = reverse(postorder(tree))
+  root, descendants = _simulation_order(tree)
   # Sequence length
   len = length(site_rates)
   node_data = Dict{Int64, T}()
-  node_data[visit_order[1]] = root_seq
+  node_data[root] = root_seq
   # Error checking
   if length(root_seq) != len
     throw(ErrorException("Dimension of root sequence must match length of site rates"))
   end
   # Iterate through nodes
-  for i in visit_order[2:end]
-    source = tree.branches[tree.nodes[i].in[1]].source
-    source_seq = node_data[source]
-    branch_length = tree.branches[tree.nodes[i].in[1]].length
-    wv = _transition_weights(mod, branch_length, source_seq.data, site_rates)
+  for i in descendants
+    branch = tree.branches[tree.nodes[i].in[1]]
+    source_seq = node_data[branch.source]
+    wv = _transition_weights(mod, branch.length, source_seq.data, site_rates)
     node_data[i] = _rand_sequence(rng, T, wv)
   end
   return node_data
@@ -93,18 +99,17 @@ function simulate(rng::AbstractRNG, ::Type{T},
                   mod::S,
                   site_rates::Vector{Float64}) where {T <: Union{DNASeq, RNASeq}, S <: NASM}
   # Simulation order
-  visit_order = reverse(postorder(tree))
+  root, descendants = _simulation_order(tree)
   # Sequence length
   len = length(site_rates)
   node_data = Dict{Int64, T}()
   # Generate root sequence
-  node_data[visit_order[1]] = rand(rng, T, mod, len)
+  node_data[root] = rand(rng, T, mod, len)
   # Iterate through nodes
-  for i in visit_order[2:end]
-    source = tree.branches[tree.nodes[i].in[1]].source
-    source_seq = node_data[source]
-    branch_length = tree.branches[tree.nodes[i].in[1]].length
-    wv = _transition_weights(mod, branch_length, source_seq.data, site_rates)
+  for i in descendants
+    branch = tree.branches[tree.nodes[i].in[1]]
+    source_seq = node_data[branch.source]
+    wv = _transition_weights(mod, branch.length, source_seq.data, site_rates)
     node_data[i] = _rand_sequence(rng, T, wv)
   end
   return node_data
@@ -116,16 +121,15 @@ function simulate(rng::AbstractRNG, ::Type{T},
                    mod::S,
                    n::Int64) where {T <: Union{DNASeq, RNASeq}, S <: NASM}
   # Simulation order
-  visit_order = reverse(postorder(tree))
+  root, descendants = _simulation_order(tree)
   node_data = Dict{Int64, T}()
   # Generate root sequence
-  node_data[visit_order[1]] = rand(rng, T, mod, n)
+  node_data[root] = rand(rng, T, mod, n)
   # Iterate through nodes
-  for i in visit_order[2:end]
-    source = tree.branches[tree.nodes[i].in[1]].source
-    source_seq = node_data[source]
-    branch_length = tree.branches[tree.nodes[i].in[1]].length
-    pmat = P(mod, branch_length)
+  for i in descendants
+    branch = tree.branches[tree.nodes[i].in[1]]
+    source_seq = node_data[branch.source]
+    pmat = P(mod, branch.length)
     wv = _transition_weights(pmat, source_seq.data)
     node_data[i] = _rand_sequence(rng, T, wv)
   end
